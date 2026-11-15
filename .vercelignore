@@ -1,9 +1,10 @@
 # Keep the upload (and therefore the serverless bundle) to what is needed.
-# vercel.json sets includeFiles:"**" for the Python function so the root modules
-# and data/problems.db are definitely bundled; these are the things that must
-# NOT come along.
+# vercel.json keeps backend modules, the database, and diagrams in the function.
+# Its excludeFiles also removes frontend dependencies created during the build;
+# upload exclusions alone do not remove those build-time files.
 
-# Reinstalled by the build command.
+# Reinstalled during deployment.
+node_modules
 ictm-reader/node_modules
 
 # Built on Vercel, never uploaded.

@@ -1,14 +1,22 @@
 {
+  "framework": null,
   "buildCommand": "cd ictm-reader && npm install && npm run build",
   "outputDirectory": "ictm-reader/dist",
   "functions": {
     "api/index.py": {
-      "includeFiles": "**",
-      "maxDuration": 30
+      "includeFiles": "{*.py,data/**,ictm-reader/public/images/**}",
+      "maxDuration": 30,
+      "excludeFiles": "{**/node_modules/**,ictm-reader/dist/**,ictm-reader/src/**,ictm-reader/tests/**,.venv/**,venv/**,.git/**,**/__pycache__/**,scripts/**,test_*.py}"
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
