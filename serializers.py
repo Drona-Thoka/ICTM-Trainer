@@ -56,12 +56,19 @@ def serialize_problem(
 ) -> dict:
     """Row -> JSON dict. problem_text/solution_text are raw LaTeX for the
     frontend to render. Hides answer/solution unless reveal=True."""
+    problem_text = row["problem_text"]
+    if row["problem_id"] == 7262:
+        # The imported diameter is unreadable. This area ratio is scale invariant.
+        # Match the damaged sentence so a corrected bank entry passes through.
+        problem_text = problem_text.replace(
+            " The diameter of the dart board has length $8\root{3}\frown{3}$.", ""
+        )
     data = {
         "problem_id": row["problem_id"],
         "competition": row["competition"],
         "competition_name": row["competition_name"],
         "answer_format": row["answer_format"],
-        "problem_text": row["problem_text"],
+        "problem_text": problem_text,
         "choices": _choices(row["choices_json"]),
         "image_url": _image_url(row["image_path"], row["competition"]),
         "event": row["comp_event"],

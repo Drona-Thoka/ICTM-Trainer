@@ -20,3 +20,6 @@ dist/
 # Local mock DB (legacy stub backend) and SQLite sidecars
 trainer.db
 *.db-journal
+
+# Local ICTM question audit export
+/ictm_broken_questions.csv

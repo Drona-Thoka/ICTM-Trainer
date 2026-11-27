@@ -8,12 +8,32 @@ app must never write to it. Only review_status = 'approved' problems are served.
 
 from __future__ import annotations  # `X | None` hints on older serverless Pythons
 
+import hashlib
+import json
 import random
 import sqlite3
 import time
 from pathlib import Path
 
 from difficulty import difficulty_sql
+
+# Match the exact imported text so corrections become eligible immediately.
+_DATA = Path(__file__).resolve().parent / "data"
+_EXCLUDED_DIGESTS: dict[int, set[str]] = {}
+for filename in ("ictm_solution_prompts.json", "ictm_bad_latex_prompts.json"):
+    for problem_id, digest in json.loads((_DATA / filename).read_text()).items():
+        _EXCLUDED_DIGESTS.setdefault(int(problem_id), set()).add(digest)
+
+
+def _usable_prompt(problem_id: int, text: str) -> bool:
+    excluded = _EXCLUDED_DIGESTS.get(probiclem_id)
+    return excluded is None or hashlib.sha256(text.encode()).hexdigest() not in excluded
+
+
+_PRACTICE_ELIGIBLE = (
+    "p.review_status = 'approved' AND competition_allowed(c.short_name) = 1 "
+    "AND (c.short_name <> 'ICTM' OR usable_prompt(p.problem_id, p.problem_text))"
+)
 
 # Columns every problem query returns, so serializers get a consistent row shape.
 # c.short_name / c.answer_format drive difficulty normalization and answer checking.
@@ -58,6 +78,7 @@ def get_connection(db_path: Path, unlocked: tuple[str, ...] = ()) -> sqlite3.Con
     conn.row_factory = sqlite3.Row
     allowed = frozenset(unlocked)
     conn.create_function("competition_allowed", 1, lambda name: int(name not in {"ICTM", "NSML"} or name in allowed))
+    conn.create_function("usable_prompt", 2, _usable_prompt, deterministic=True)
     scope = str(Path(db_path).resolve()) + ":" + ",".join(sorted(allowed))
     conn.create_function("access_scope", 0, lambda: scope)
     # The bank is written concurrently by the ingestion pipeline in rollback-journal
@@ -69,7 +90,7 @@ def get_connection(db_path: Path, unlocked: tuple[str, ...] = ()) -> sqlite3.Con
 
 def count_approved(conn: sqlite3.Connection) -> int:
     row = conn.execute(
-        "SELECT COUNT(*) AS n FROM problems p JOIN competitions c USING (competition_id) WHERE p.review_status = 'approved' AND competition_allowed(c.short_name) = 1"
+        f"SELECT COUNT(*) AS n FROM problems p JOIN competitions c USING (competition_id) WHERE {_PRACTICE_ELIGIBLE}"
     ).fetchone()
     return row["n"]
 
@@ -115,7 +136,7 @@ def list_topics(
     table alone offers filters that silently match nothing. Narrowing by
     competition/event keeps each page's options honest.
     """
-    clauses = ["p.review_status = 'approved'", "competition_allowed(c.short_name) = 1"]
+    clauses = [_PRACTICE_ELIGIBLE]
     params: list = []
 
     # The frontend refetches this on every filter change / page mount; the
@@ -157,12 +178,11 @@ def list_events(conn: sqlite3.Connection, competition: str) -> list[str]:
     Powers the ICTM event dropdown; grows automatically as data is ingested.
     """
     rows = conn.execute(
-        """
+        f"""
         SELECT DISTINCT p.comp_event
         FROM problems p
         JOIN competitions c ON c.competition_id = p.competition_id
-        WHERE c.short_name = ? AND competition_allowed(c.short_name) = 1
-          AND p.review_status = 'approved'
+        WHERE c.short_name = ? AND {_PRACTICE_ELIGIBLE}
           AND p.comp_event IS NOT NULL
         ORDER BY p.comp_event
         """,
@@ -177,12 +197,11 @@ def year_bounds(conn: sqlite3.Connection, competition: str) -> dict:
     Powers the year-range slider; both are None when the competition has no data.
     """
     row = conn.execute(
-        """
+        f"""
         SELECT MIN(p.comp_year) AS min_year, MAX(p.comp_year) AS max_year
         FROM problems p
         JOIN competitions c ON c.competition_id = p.competition_id
-        WHERE c.short_name = ? AND competition_allowed(c.short_name) = 1
-          AND p.review_status = 'approved'
+        WHERE c.short_name = ? AND {_PRACTICE_ELIGIBLE}
           AND p.comp_year IS NOT NULL
         """,
         (competition,),
@@ -210,7 +229,7 @@ def _build_filters(
     several native labels into one tier. When both are given, the exact label
     wins.
     """
-    clauses = ["p.review_status = 'approved'", "competition_allowed(c.short_name) = 1"]
+    clauses = [_PRACTICE_ELIGIBLE]
     params: list = []
     needs_topic_join = False
 
@@ -307,8 +326,7 @@ def get_problem_by_id(conn: sqlite3.Connection, problem_id: int) -> sqlite3.Row 
         SELECT {_PROBLEM_COLUMNS}
         FROM problems p
         JOIN competitions c ON c.competition_id = p.competition_id
-        WHERE p.problem_id = ? AND p.review_status = 'approved'
-          AND competition_allowed(c.short_name) = 1
+        WHERE p.problem_id = ? AND {_PRACTICE_ELIGIBLE}
     """
     return conn.execute(sql, (problem_id,)).fetchone()
 
